@@ -46,6 +46,14 @@ def test_predict_rejects_bad_input(payload):
     assert client.post("/predict", json=payload).status_code == 422
 
 
+@pytest.mark.parametrize("body", ['{"ES": NaN}', '{"ES": 1e400}', '{"personalid": "Ann"}', "[]", "x"])
+def test_refusals_do_not_crash_or_repeat_the_input(body):
+    answer = client.post("/predict", content=body, headers={"content-type": "application/json"})
+    assert answer.status_code == 422
+    assert all(set(error) == {"type", "loc", "msg"} for error in answer.json()["detail"])
+    assert "Ann" not in answer.text
+
+
 def test_live_data_is_cached_and_failures_are_reported(monkeypatch):
     app_module._cache.clear()
     calls = []

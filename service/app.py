@@ -6,6 +6,8 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Security
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +33,13 @@ app = FastAPI(
 )
 app.middleware("http")(require_api_key)
 _cache = {}
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_, error):
+    """Leaves out the submitted values, which can be personal or, like NaN, not valid JSON."""
+    return JSONResponse(
+        {"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in error.errors()]}, 422)
 
 
 class Usage(BaseModel):
