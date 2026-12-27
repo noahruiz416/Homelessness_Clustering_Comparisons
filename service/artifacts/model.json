@@ -1,0 +1,50 @@
+{
+  "breaks": [
+    1.0,
+    28.0,
+    85.0,
+    164.0,
+    316.0,
+    685.0
+  ],
+  "clusters": [
+    {
+      "label": "Very Low Use",
+      "above": null,
+      "up_to": 28.0,
+      "people": 23849
+    },
+    {
+      "label": "Low Use",
+      "above": 28.0,
+      "up_to": 85.0,
+      "people": 2755
+    },
+    {
+      "label": "Medium Use",
+      "above": 85.0,
+      "up_to": 164.0,
+      "people": 2013
+    },
+    {
+      "label": "High Use",
+      "above": 164.0,
+      "up_to": 316.0,
+      "people": 612
+    },
+    {
+      "label": "Very High Use",
+      "above": 316.0,
+      "up_to": null,
+      "people": 116
+    }
+  ],
+  "metrics": {
+    "silhouette": 0.8481,
+    "davies_bouldin": 0.462,
+    "calinski_harabasz": 133475.1
+  },
+  "trained_at": "2026-12-27T00:49:49+00:00",
+  "source": "bundled 2014-2018 extract",
+  "people": 29345
+}

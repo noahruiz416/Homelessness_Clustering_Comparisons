@@ -41,3 +41,36 @@ Dataset used for this analysis, the dataset caputures service usage for homeless
 ### Data Dictionary:
 Description of each of the fields in the dataset, good place to start for understanding the project:
 - https://github.com/noahruiz416/Homelessness_Clustering_Comparisons/blob/master/Data%20Dictionary.md
+
+## API
+Assigns a person to one of the five usage clusters.
+
+### Run it
+```bash
+pip install -r requirements.txt
+uvicorn service.app:app          # docs at http://localhost:8000/docs
+```
+Or with Docker: `docker build -t usage-clusters . && docker run -p 8000:8000 usage-clusters`
+
+The trained model is in `service/artifacts`, so the API works without retraining. It has no authentication, so put it behind a gateway before exposing it publicly.
+
+| Route | Purpose |
+| --- | --- |
+| `POST /predict` | Cluster for one person's service counts |
+| `GET /model` | Break points, cluster sizes and scores |
+| `GET /live/phoenix/{outcomes,demographics,exits}` | Current City of Phoenix program totals, cached for an hour |
+| `GET /health` | Status |
+
+```bash
+curl localhost:8000/predict -H 'content-type: application/json' -d '{"ESNights": 91, "ES": 4, "Other": 2, "CoordinatedAsses": 2}'
+# {"total_usage":99,"cluster":"Medium Use"}
+```
+
+### Data sources
+- **Clusters:** the 2014 - 2018 extract in `Data`. Person-level HMIS data is not published, so there is no live source to refit from. With access to a newer extract that has the same columns, run `HMIS_EXTRACT=<path or URL> python -m service.train` and restart the API.
+- **Live context:** [Phoenix Open Data](https://www.phoenixopendata.com/dataset/homeless-solutions-client-outcomes-by-program-type) publishes program totals from July 2023 on. They are aggregates, so they cannot train or update the clusters.
+
+`TotalUsage` adds bed nights to visit counts, so emergency shelter nights dominate the clusters.
+
+### Tests
+`pip install pytest && python -m pytest tests`

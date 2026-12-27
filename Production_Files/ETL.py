@@ -17,7 +17,7 @@ df_all_values.rename(columns={'projecttype_1_bednights':'ESNights', 'projecttype
                    'projecttype_14_count': 'CoordinatedAsses'}, inplace=True)
 
 #dealing with null values, while also getting rid of the personal ID's
-df_no_personal_id = dfAllValues.iloc[:, 1:]
+df_no_personal_id = df_all_values.iloc[:, 1:]
 df_no_personal_id.fillna(0, inplace=True)
 
 #creating a column with aggregated usage data
