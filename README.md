@@ -69,8 +69,9 @@ curl localhost:8000/model -H "X-API-Key: <the same value>"
 
 ```bash
 curl localhost:8000/predict -H 'content-type: application/json' -d '{"ESNights": 91, "ES": 4, "Other": 2, "CoordinatedAsses": 2}'
-# {"total_usage":99,"cluster":"Medium Use"}
+# {"total_usage":99,"bed_nights":91,"service_counts":8,"cluster":"Medium Use","notes":[]}
 ```
+Send counts that cover about five years, like the extract. A shorter period gives lower totals and therefore a lower cluster. A service that is left out counts as never used, and at least one count must be above 0.
 
 ### Data sources
 - **Clusters:** the 2014 - 2018 extract in `Data`. Person-level HMIS data is not published, so there is no live source to refit from. With access to a newer extract that has the same columns, run `HMIS_EXTRACT=<path or URL> python -m service.train` and restart the API.

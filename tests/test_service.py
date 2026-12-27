@@ -19,11 +19,16 @@ def open_api(monkeypatch):
 
 
 def test_clusters_match_the_original_output():
+    # Compared in pandas, so that a failure does not print anyone's totals.
     totals = total_usage(DEFAULT_EXTRACT)
     original = pd.read_csv(DEFAULT_EXTRACT.parent / "df_no_personal_id_clustered.csv")
-    assert totals.tolist() == original["TotalUsage"].tolist()
-    mine = [LABELS[i] for i in assign(totals, app_module.MODEL["breaks"])]
-    assert mine == original["Usage Cluster"].tolist()
+    assert bool((totals == original["TotalUsage"]).all())
+    mine = pd.Series([LABELS[i] for i in assign(totals, app_module.MODEL["breaks"])])
+    assert bool((mine == original["Usage Cluster"]).all())
+    # The API tells its users this.
+    without_nights = original["ESNights"] == 0
+    assert set(mine[without_nights]) == {"Very Low Use"}
+    assert bool(((original["ES"] == 0) == without_nights).all())
 
 
 def test_extract_with_missing_columns_is_refused(tmp_path):
@@ -36,14 +41,36 @@ def test_extract_with_missing_columns_is_refused(tmp_path):
 def test_predict_sums_every_service():
     fields = list(SERVICES.values())
     body = client.post("/predict", json={name: 1 for name in fields}).json()
-    assert body == {"total_usage": 12, "cluster": "Very Low Use"}
+    assert body == {"total_usage": 12, "bed_nights": 1, "service_counts": 11,
+                    "cluster": "Very Low Use", "notes": []}
 
 
-def test_predict_beyond_the_training_range():
-    assert client.post("/predict", json={"ESNights": 90000}).json()["cluster"] == "Very High Use"
+def test_predict_agrees_with_training(tmp_path):
+    """Invented people on both sides of every break, through both code paths."""
+    breaks = [int(b) for b in app_module.MODEL["breaks"]]
+    for total in [1, 100000] + breaks + [b + 1 for b in breaks]:
+        path = tmp_path / "extract.csv"
+        row = dict.fromkeys(SERVICES, "") | {"projecttype_1_bednights": total}
+        path.write_text(",".join(row) + "\n" + ",".join(map(str, row.values())) + "\n")
+        trained = LABELS[assign(total_usage(path), app_module.MODEL["breaks"])[0]]
+        assert client.post("/predict", json={"ESNights": total}).json()["cluster"] == trained
 
 
-@pytest.mark.parametrize("payload", [{"ES": -1}, {"personalid": 342}])
+@pytest.mark.parametrize("payload, note", [
+    ({"ESNights": 3, "ES": 1}, None),
+    ({"Other": 3}, None),
+    ({"ES": 1}, "missing ESNights"),
+    ({"ESNights": 3}, "missing ESNights"),
+    ({"ESNights": 1826, "ES": 1}, None),
+    ({"ESNights": 1827, "ES": 1}, "more than the 1826 days"),
+])
+def test_predict_points_out_doubtful_input(payload, note):
+    notes = client.post("/predict", json=payload).json()["notes"]
+    assert len(notes) == (note is not None)
+    assert note is None or note in notes[0]
+
+
+@pytest.mark.parametrize("payload", [{"ES": -1}, {"personalid": 342}, {}, {"ES": 0}])
 def test_predict_rejects_bad_input(payload):
     assert client.post("/predict", json=payload).status_code == 422
 
