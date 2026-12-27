@@ -212,6 +212,8 @@ def test_api_key_guards_everything_but_health_and_docs(monkeypatch):
         refused = client.post("/predict", content="not json", headers=headers)
         assert (refused.status_code, refused.json()) == (
             401, {"detail": "Missing or wrong X-API-Key header"})
+    # The caller chooses the Host header, so it must not decide which route is open.
+    assert client.get("/model", headers={"Host": "x/health?"}).status_code == 401
     right = {"X-API-Key": "clé".encode()}
     assert client.get("/model", headers=right).status_code == 200
     assert client.post("/predict", json={"ES": 1}, headers=right).status_code == 200
