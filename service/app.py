@@ -2,6 +2,7 @@
 import json
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Literal
 
 import httpx
@@ -17,6 +18,7 @@ from .train import ARTIFACT, LABELS, assign
 
 MODEL = json.loads(ARTIFACT.read_text())
 CACHE_SECONDS = 3600
+RETRY_SECONDS = 60
 
 
 @asynccontextmanager
@@ -33,6 +35,7 @@ app = FastAPI(
 )
 app.middleware("http")(require_api_key)
 _cache = {}
+_retry_at = {}
 
 
 @app.exception_handler(RequestValidationError)
@@ -78,12 +81,24 @@ def predict(usage: Usage):
 
 @app.get("/live/phoenix/{dataset}")
 def live_phoenix(dataset: Literal["outcomes", "demographics", "exits"]):
-    """Current City of Phoenix program totals. Context only; the model does not use them."""
-    fetched, rows = _cache.get(dataset, (None, None))
-    if fetched is None or time.monotonic() - fetched > CACHE_SECONDS:
+    """Current City of Phoenix program totals. Context only; the model does not use them.
+
+    Counts from 1 to 10 are null. When Phoenix is down, `stale` is true and `rows` holds the
+    copy from `fetched_at`.
+    """
+    now = time.monotonic()
+    expires, copy = _cache.get(dataset, (now, None))
+    if now >= max(expires, _retry_at.get(dataset, now)):
         try:
             rows = phoenix(dataset)
-        except (httpx.HTTPError, KeyError, ValueError) as error:
-            raise HTTPException(502, "Phoenix Open Data is unavailable") from error
-        _cache[dataset] = (time.monotonic(), rows)
-    return {"source": "City of Phoenix Open Data", "dataset": dataset, "rows": rows}
+        except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError):
+            _retry_at[dataset] = now + RETRY_SECONDS
+        else:
+            expires = now + CACHE_SECONDS
+            copy = {"fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "rows": rows}
+            _cache[dataset] = (expires, copy)
+    if copy is None:
+        raise HTTPException(502, "Phoenix Open Data is unavailable")
+    return {"source": "City of Phoenix Open Data", "dataset": dataset,
+            "stale": now >= expires, **copy}

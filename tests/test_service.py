@@ -1,10 +1,12 @@
+from types import SimpleNamespace
+
 import httpx
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from service import app as app_module
-from service.data import DEFAULT_EXTRACT, SERVICES, total_usage
+from service.data import DEFAULT_EXTRACT, PHOENIX_API, SERVICES, phoenix, total_usage
 from service.train import LABELS, assign
 
 client = TestClient(app_module.app)
@@ -54,19 +56,85 @@ def test_refusals_do_not_crash_or_repeat_the_input(body):
     assert "Ann" not in answer.text
 
 
-def test_live_data_is_cached_and_failures_are_reported(monkeypatch):
-    app_module._cache.clear()
-    calls = []
-    monkeypatch.setattr(app_module, "phoenix", lambda d: calls.append(d) or [{"COUNT": 1}])
-    for _ in range(2):
-        assert client.get("/live/phoenix/exits").json()["rows"] == [{"COUNT": 1}]
-    assert calls == ["exits"]
+@pytest.fixture
+def phoenix_feed(monkeypatch):
+    """Phoenix answers with one row until the test sets `down` to an error."""
+    feed = SimpleNamespace(calls=0, down=None, now=1000.0)
 
-    def down(_):
-        raise httpx.ConnectError("down")
-    monkeypatch.setattr(app_module, "phoenix", down)
-    assert client.get("/live/phoenix/outcomes").status_code == 502
+    def fetch(_):
+        feed.calls += 1
+        if feed.down:
+            raise feed.down
+        return [{"COUNT": 100}]
+    monkeypatch.setattr(app_module, "phoenix", fetch)
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: feed.now)
+    monkeypatch.setattr(app_module, "_cache", {})
+    monkeypatch.setattr(app_module, "_retry_at", {})
+    return feed
+
+
+def test_live_data_is_cached(phoenix_feed):
+    for _ in range(2):
+        body = client.get("/live/phoenix/exits").json()
+        assert (body["rows"], body["stale"]) == ([{"COUNT": 100}], False)
+    assert phoenix_feed.calls == 1
     assert client.get("/live/phoenix/other").status_code == 422
+
+
+def test_live_data_without_any_copy_reports_the_failure(phoenix_feed):
+    phoenix_feed.down = httpx.ConnectError("down")
+    assert client.get("/live/phoenix/outcomes").status_code == 502
+    # Phoenix can take 30 seconds to fail, so the next caller must not wait for it again.
+    assert client.get("/live/phoenix/outcomes").status_code == 502
+    assert phoenix_feed.calls == 1
+    phoenix_feed.now += app_module.RETRY_SECONDS + 1
+    phoenix_feed.down = None
+    assert client.get("/live/phoenix/outcomes").status_code == 200
+
+
+def test_live_data_falls_back_to_the_last_copy(phoenix_feed):
+    first = client.get("/live/phoenix/exits").json()
+    phoenix_feed.now += app_module.CACHE_SECONDS + 1
+    phoenix_feed.down = httpx.ReadTimeout("slow")
+    old = client.get("/live/phoenix/exits").json()
+    assert old == first | {"stale": True}
+    phoenix_feed.now += app_module.RETRY_SECONDS + 1
+    phoenix_feed.down = None
+    assert client.get("/live/phoenix/exits").json()["stale"] is False
+
+
+@pytest.mark.parametrize("reply", [
+    httpx.Response(200, json={"success": False, "result": None}),
+    httpx.Response(200, json=[]),
+    httpx.Response(200, json={"result": {"records": None}}),
+    httpx.Response(200, json={"result": {"records": ["row"]}}),
+    httpx.Response(200, text="<html>Maintenance</html>"),
+    httpx.Response(503),
+])
+def test_unusable_phoenix_replies_are_reported(monkeypatch, reply):
+    reply.request = httpx.Request("GET", PHOENIX_API)
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: reply)
+    monkeypatch.setattr(app_module, "_cache", {})
+    monkeypatch.setattr(app_module, "_retry_at", {})
+    assert client.get("/live/phoenix/exits").status_code == 502
+
+
+def test_small_program_counts_are_withheld(monkeypatch):
+    # Invented figures.
+    records = [
+        {"_id": 1, "PROGRAM_TYPE": "A", "COUNT_CLIENTS_UNIQUE_ID": 200, "AVG_LOS": 5,
+         "EXIT_POSITIVE": 10, "EXIT_TOTAL": 11, "DOE_COUNT": 0, "CONTACT_COUNT": None},
+        {"_id": 2, "PROGRAM_TYPE": "B", "COUNT_CLIENTS_UNIQUE_ID": 4, "AVG_LOS": 40,
+         "EXIT_POSITIVE": 0, "EXIT_TOTAL": 30, "DOE_COUNT": 0, "CONTACT_COUNT": None},
+    ]
+    reply = httpx.Response(200, json={"result": {"records": records}},
+                           request=httpx.Request("GET", PHOENIX_API))
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: reply)
+    large, small = phoenix("outcomes")
+    assert large == {"PROGRAM_TYPE": "A", "COUNT_CLIENTS_UNIQUE_ID": 200, "AVG_LOS": 5,
+                     "EXIT_POSITIVE": None, "EXIT_TOTAL": 11, "DOE_COUNT": 0, "CONTACT_COUNT": None}
+    # Every figure about a small group describes the same few people.
+    assert small == dict.fromkeys(large) | {"PROGRAM_TYPE": "B"}
 
 
 def test_api_key_guards_everything_but_health_and_docs(monkeypatch):

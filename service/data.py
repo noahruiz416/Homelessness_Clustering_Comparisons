@@ -33,6 +33,8 @@ PHOENIX_RESOURCES = {
     "demographics": "e34df036-352a-4e59-99b8-31784cd20b85",
     "exits": "7499da1a-8f6f-4777-b271-e298cbfe4d4f",
 }
+# Groups smaller than this are not published.
+MIN_PEOPLE = 11
 
 
 def extract_source():
@@ -48,9 +50,19 @@ def total_usage(source):
     return extract[list(SERVICES)].fillna(0).sum(axis=1)
 
 
+def withhold_small_counts(row):
+    figures = {k for k, v in row.items() if isinstance(v, (int, float))}
+    # Lengths of stay are days, not people.
+    small = {k for k in figures if 0 < row[k] < MIN_PEOPLE and not k.endswith("_LOS")}
+    if "COUNT_CLIENTS_UNIQUE_ID" in small:
+        small = figures
+    return {k: None if k in small else v for k, v in row.items()}
+
+
 def phoenix(dataset):
     response = httpx.get(
         PHOENIX_API, params={"resource_id": PHOENIX_RESOURCES[dataset], "limit": 5000}, timeout=30)
     response.raise_for_status()
     result = response.json()["result"]
-    return [{k: v for k, v in row.items() if k != "_id"} for row in result["records"]]
+    return [withhold_small_counts({k: v for k, v in row.items() if k != "_id"})
+            for row in result["records"]]

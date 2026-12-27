@@ -64,7 +64,7 @@ curl localhost:8000/model -H "X-API-Key: <the same value>"
 | --- | --- |
 | `POST /predict` | Cluster for one person's service counts |
 | `GET /model` | Break points, cluster sizes and scores |
-| `GET /live/phoenix/{outcomes,demographics,exits}` | Current City of Phoenix program totals, cached for an hour |
+| `GET /live/phoenix/{outcomes,demographics,exits}` | Current City of Phoenix program totals, cached for an hour. Counts from 1 to 10 are null. When Phoenix is down, `stale` is true and the last copy is returned, or 502 if there is none |
 | `GET /health` | Status |
 
 ```bash
