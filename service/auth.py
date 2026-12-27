@@ -17,7 +17,9 @@ def warn_if_open():
 
 async def require_api_key(request: Request, call_next):
     key = os.environ.get("API_KEY")
-    if key and request.scope["path"] not in OPEN_PATHS:
+    # Behind a proxy, uvicorn --root-path puts the prefix in front of the path.
+    path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))
+    if key and path not in OPEN_PATHS:
         # Bytes, because compare_digest refuses text with accents.
         given = request.headers.get("X-API-Key", "").encode("latin-1")
         if not hmac.compare_digest(given, key.encode()):

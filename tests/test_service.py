@@ -249,6 +249,14 @@ def test_api_key_guards_everything_but_health_and_docs(monkeypatch):
     assert client.post("/predict", json={"ES": 1}, headers=right).status_code == 200
 
 
+def test_open_paths_stay_open_behind_a_path_prefix(monkeypatch):
+    monkeypatch.setenv("API_KEY", "secret")
+    prefixed = TestClient(app_module.app, root_path="/api")
+    assert prefixed.get("/api/health").status_code == 200
+    for path in ("/api/model", "/model", "/api/health/model", "/apihealth"):
+        assert prefixed.get(path).status_code == 401
+
+
 @pytest.mark.parametrize("key, warnings", [(None, 1), ("", 1), ("secret", 0)])
 def test_open_api_warns_once_at_startup(monkeypatch, caplog, key, warnings):
     monkeypatch.delenv("API_KEY", raising=False)
