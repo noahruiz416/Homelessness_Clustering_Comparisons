@@ -31,9 +31,12 @@ The five usage clusters are served by the API in `service/`. The clusters equal 
 - Jenks breaks have no random start, so a refit is exact. `python -m service.stability` recalculates the resampling and bed night figures in the README and in Next. It takes about a minute and 1.2 GB of memory, mostly for the silhouette scores.
 - Training and serving share `assign`, and neither scales the counts or removes outliers. Blank in the extract and a missing field in a request both mean never used.
 - The key check reads `request.scope["path"]`. In older Starlette releases that `requirements.txt` still allows, `request.url.path` depends on the Host header, which the caller chooses.
-- Groups of fewer than 11 people are withheld from `/model` and `/live/phoenix`. Tests must not print people's totals when they fail, so compare them in pandas.
+- Groups of fewer than 11 people are withheld from `/model` and `/live/phoenix`. Some of the Phoenix counts can still be worked out from the totals, and Phoenix publishes all of them itself. Tests must not print people's totals when they fail, so compare them in pandas.
+- `/live/phoenix` sends one request at a time to Phoenix per dataset. A slow reply must not hold the worker threads that the other routes need.
 
 ## Log
+
+**2026-12-27, Claude Code, `claude/sharp-maxwell-ig09au`.** Reviewed the audit below. The assignments, scores and stability figures were recalculated with separate code and agree. Fixed three faults: a hanging Phoenix blocked every route, an empty Phoenix reply replaced a good copy, and `/health` needed the key behind `--root-path`. 43 tests passed on Python 3.13 and 3.12 with current packages, and on 3.13 with FastAPI 0.115.0 and Starlette 0.37.2. The API was run with a hanging Phoenix and with the live one. The Docker image was not built.
 
 **2026-12-27, Claude Code, `claude/sharp-maxwell-ig09au`.** Audited the clusters and the API. Added the optional `API_KEY`, fixed crashes on NaN input and on empty Phoenix replies, added the fallback for when Phoenix is down, checks on new extracts, the explanation of the clusters for API users and `service/stability.py`. The model file was refitted: the clusters are the same and the silhouette score now covers everyone. 40 tests passed on Python 3.13 with current packages and on 3.12 with FastAPI 0.115.0, and the API ran on Python 3.12 with only the files that the Dockerfile copies. The live Phoenix routes were tried. The Docker image was not built.
 
