@@ -15,6 +15,7 @@ The five usage clusters are served by the API in `service/`.
 | Task | Branch | Who | Where it stands |
 | --- | --- | --- | --- |
 | Serve the model as an API | `claude/quirky-cerf-mo3bus` | Claude Code | The first version is pushed. That session was still working on 2026-12-27, so check the branch for newer commits. No pull request is open. |
+| Audit the clusters and the API, add an optional API key | `claude/sharp-maxwell-ig09au` | Claude Code | Started on 2026-12-27, built on the branch above. |
 
 ## Next
 
