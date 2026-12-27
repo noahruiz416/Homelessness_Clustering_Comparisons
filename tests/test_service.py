@@ -1,12 +1,15 @@
 from types import SimpleNamespace
 
 import httpx
+import jenkspy
+import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from service import app as app_module
 from service.data import DEFAULT_EXTRACT, PHOENIX_API, SERVICES, phoenix, total_usage
+from service.stability import breaks_of
 from service.train import LABELS, assign, fit
 
 client = TestClient(app_module.app)
@@ -49,6 +52,12 @@ def test_small_clusters_are_withheld():
     assert model["people"] is None
     # The highest total belongs to someone in the last cluster.
     assert model["breaks"] == [1, 100, 200, 300]
+
+
+def test_quick_breaks_equal_jenkspy():
+    totals = np.random.default_rng(0).geometric(0.05, 500)
+    for k in (2, 5, 7):
+        assert breaks_of(totals, k) == jenkspy.jenks_breaks(totals, n_classes=k)[1:-1]
 
 
 @pytest.mark.parametrize("header, rows, message", [

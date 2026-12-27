@@ -82,5 +82,12 @@ The clusters describe how much a person used services from 2014 to 2018. They do
 
 `TotalUsage` adds bed nights to visit counts, so one shelter night counts as much as one visit to any other service. Bed nights make up 83% of all recorded use. The 66% of people without a bed night are all in Very Low Use, whatever else they used. If the same method counts only the other services, 17% of people change cluster.
 
+### How stable they are
+`python -m service.stability` recalculates these figures from the extract in about a minute.
+- A refit always gives the same clusters, in any row order. The method has no random start.
+- Across 1,000 random resamples of the extract, 0.5% of people change cluster on average and 2.2% at most.
+- The higher breaks are less certain, because fewer people are near them. The 95% intervals are 28 to 30, 84 to 90, 158 to 174 and 294 to 346. About a quarter of the Very High Use cluster is inside the last one, so treat a total close to a break as belonging to either cluster.
+- The silhouette score is between 0.848 and 0.860 for two to six clusters. It does not single out five as the best number.
+
 ### Tests
 `pip install pytest && python -m pytest tests`

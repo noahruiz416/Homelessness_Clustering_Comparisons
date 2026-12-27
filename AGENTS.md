@@ -9,6 +9,7 @@ pip install -r requirements.txt pytest
 python -m pytest tests          # offline
 uvicorn service.app:app         # API docs at http://localhost:8000/docs
 python -m service.train         # refits from the extract in Data/ and rewrites service/artifacts
+python -m service.stability     # how far the clusters depend on chance and on bed nights
 ```
 
 ## Rules
