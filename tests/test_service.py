@@ -10,6 +10,12 @@ from service.train import LABELS, assign
 client = TestClient(app_module.app)
 
 
+@pytest.fixture(autouse=True)
+def open_api(monkeypatch):
+    """A key in the developer's shell must not change the results."""
+    monkeypatch.delenv("API_KEY", raising=False)
+
+
 def test_clusters_match_the_original_output():
     totals = total_usage(DEFAULT_EXTRACT)
     original = pd.read_csv(DEFAULT_EXTRACT.parent / "df_no_personal_id_clustered.csv")
@@ -53,3 +59,29 @@ def test_live_data_is_cached_and_failures_are_reported(monkeypatch):
     monkeypatch.setattr(app_module, "phoenix", down)
     assert client.get("/live/phoenix/outcomes").status_code == 502
     assert client.get("/live/phoenix/other").status_code == 422
+
+
+def test_api_key_guards_everything_but_health_and_docs(monkeypatch):
+    monkeypatch.setenv("API_KEY", "clé")
+    for path in ("/health", "/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 200
+    for headers in ({}, {"X-API-Key": "wrong"}, {"X-API-Key": ""}):
+        assert client.get("/model", headers=headers).status_code == 401
+        assert client.get("/live/phoenix/exits", headers=headers).status_code == 401
+        # The key is checked before the body is read.
+        refused = client.post("/predict", content="not json", headers=headers)
+        assert (refused.status_code, refused.json()) == (
+            401, {"detail": "Missing or wrong X-API-Key header"})
+    right = {"X-API-Key": "clé".encode()}
+    assert client.get("/model", headers=right).status_code == 200
+    assert client.post("/predict", json={"ES": 1}, headers=right).status_code == 200
+
+
+@pytest.mark.parametrize("key, warnings", [(None, 1), ("", 1), ("secret", 0)])
+def test_open_api_warns_once_at_startup(monkeypatch, caplog, key, warnings):
+    monkeypatch.delenv("API_KEY", raising=False)
+    if key is not None:
+        monkeypatch.setenv("API_KEY", key)
+    with TestClient(app_module.app) as running:
+        assert running.get("/model").status_code == (401 if key else 200)
+    assert sum("API_KEY is not set" in r.message for r in caplog.records) == warnings

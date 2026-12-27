@@ -52,7 +52,13 @@ uvicorn service.app:app          # docs at http://localhost:8000/docs
 ```
 Or with Docker: `docker build -t usage-clusters . && docker run -p 8000:8000 usage-clusters`
 
-The trained model is in `service/artifacts`, so the API works without retraining. It has no authentication, so put it behind a gateway before exposing it publicly.
+The trained model is in `service/artifacts`, so the API works without retraining.
+
+Set `API_KEY` before exposing the API publicly. Every route except `/health` and the docs pages then needs the same value in the `X-API-Key` header and answers 401 without it. When `API_KEY` is not set, the API is open and logs a warning at startup.
+```bash
+API_KEY=<long random value> uvicorn service.app:app      # or docker run -e API_KEY=...
+curl localhost:8000/model -H "X-API-Key: <the same value>"
+```
 
 | Route | Purpose |
 | --- | --- |

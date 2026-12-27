@@ -1,18 +1,35 @@
 """Service usage cluster API: uvicorn service.app:app"""
 import json
 import time
+from contextlib import asynccontextmanager
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Security
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
+from .auth import require_api_key, warn_if_open
 from .data import phoenix
 from .train import ARTIFACT, LABELS, assign
 
 MODEL = json.loads(ARTIFACT.read_text())
 CACHE_SECONDS = 3600
-app = FastAPI(title="Maricopa County service usage clusters")
+
+
+@asynccontextmanager
+async def lifespan(_):
+    warn_if_open()
+    yield
+
+
+app = FastAPI(
+    title="Maricopa County service usage clusters",
+    lifespan=lifespan,
+    # Adds the Authorize button to the docs page. The middleware does the checking.
+    dependencies=[Security(APIKeyHeader(name="X-API-Key", auto_error=False))],
+)
+app.middleware("http")(require_api_key)
 _cache = {}
 
 
