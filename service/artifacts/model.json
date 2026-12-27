@@ -1,11 +1,9 @@
 {
   "breaks": [
-    1.0,
     28.0,
     85.0,
     164.0,
-    316.0,
-    685.0
+    316.0
   ],
   "clusters": [
     {
@@ -39,12 +37,12 @@
       "people": 116
     }
   ],
+  "people": 29345,
   "metrics": {
-    "silhouette": 0.8481,
+    "silhouette": 0.8495,
     "davies_bouldin": 0.462,
     "calinski_harabasz": 133475.1
   },
-  "trained_at": "2026-12-27T00:49:49+00:00",
-  "source": "bundled 2014-2018 extract",
-  "people": 29345
+  "trained_at": "2026-12-27T06:03:31+00:00",
+  "source": "bundled 2014-2018 extract"
 }

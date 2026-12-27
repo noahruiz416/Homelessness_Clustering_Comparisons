@@ -7,9 +7,10 @@ from fastapi.testclient import TestClient
 
 from service import app as app_module
 from service.data import DEFAULT_EXTRACT, PHOENIX_API, SERVICES, phoenix, total_usage
-from service.train import LABELS, assign
+from service.train import LABELS, assign, fit
 
 client = TestClient(app_module.app)
+FULL_HEADER = ",".join(["personalid", *SERVICES])
 
 
 @pytest.fixture(autouse=True)
@@ -31,11 +32,38 @@ def test_clusters_match_the_original_output():
     assert bool(((original["ES"] == 0) == without_nights).all())
 
 
-def test_extract_with_missing_columns_is_refused(tmp_path):
+def test_refit_reproduces_the_served_model():
+    """In any row order, and with the scores of the 2022 model card."""
+    totals = total_usage(DEFAULT_EXTRACT).sample(frac=1, random_state=1)
+    refit = fit(totals)
+    assert refit == {key: app_module.MODEL[key] for key in refit}
+    assert refit["metrics"] == {
+        "silhouette": 0.8495, "davies_bouldin": 0.462, "calinski_harabasz": 133475.1}
+
+
+def test_small_clusters_are_withheld():
+    # Invented totals: the last cluster has 10 people, the others 11 or more.
+    totals = [1] * 50 + [100] * 20 + [200] * 20 + [300] * 11 + [400] * 10
+    model = fit(totals)
+    assert [c["people"] for c in model["clusters"]] == [50, 20, 20, 11, None]
+    assert model["people"] is None
+    # The highest total belongs to someone in the last cluster.
+    assert model["breaks"] == [1, 100, 200, 300]
+
+
+@pytest.mark.parametrize("header, rows, message", [
+    ("personalid,projecttype_1_count", ["1,2"], "missing columns"),
+    (FULL_HEADER, ["1" + ",1" * 12, "1" + ",2" * 12], "one row per person"),
+    (FULL_HEADER, ["1,-7" + ",1" * 11], "projecttype_1_bednights"),
+    (FULL_HEADER, ["1,2.5" + ",1" * 11], "projecttype_1_bednights"),
+    (FULL_HEADER, ["1,Ann" + ",1" * 11], "projecttype_1_bednights"),
+])
+def test_unusable_extracts_are_refused(tmp_path, header, rows, message):
     path = tmp_path / "extract.csv"
-    path.write_text("personalid,projecttype_1_count\n1,2\n")
-    with pytest.raises(ValueError, match="missing columns"):
+    path.write_text("\n".join([header, *rows]) + "\n")
+    with pytest.raises(ValueError, match=message) as refusal:
         total_usage(path)
+    assert not any(value in str(refusal.value) for value in ("-7", "2.5", "Ann"))
 
 
 def test_predict_sums_every_service():

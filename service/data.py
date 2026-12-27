@@ -41,13 +41,28 @@ def extract_source():
     return os.environ.get("HMIS_EXTRACT") or str(DEFAULT_EXTRACT)
 
 
-def total_usage(source):
-    """Each person's bed nights plus service counts. Blank means never used."""
+def usage_counts(source):
+    """One row per person and one column per service. Blank means never used.
+
+    The errors name columns and never show a value, because the values describe people.
+    """
     extract = pd.read_csv(source)
     missing = set(SERVICES) - set(extract.columns)
     if missing:
         raise ValueError(f"The extract is missing columns: {sorted(missing)}")
-    return extract[list(SERVICES)].fillna(0).sum(axis=1)
+    if "personalid" in extract and extract["personalid"].duplicated().any():
+        raise ValueError("The extract must have one row per person, but a personalid repeats")
+    counts = extract[list(SERVICES)].apply(pd.to_numeric, errors="coerce")
+    unreadable = counts.isna() & extract[list(SERVICES)].notna()
+    wrong = [c for c in counts if (unreadable[c] | (counts[c] < 0) | (counts[c] % 1 > 0)).any()]
+    if wrong:
+        raise ValueError(f"These columns must hold whole numbers from 0 up: {wrong}")
+    return counts.rename(columns=SERVICES).fillna(0)
+
+
+def total_usage(source):
+    """Each person's bed nights plus service counts."""
+    return usage_counts(source).sum(axis=1)
 
 
 def withhold_small_counts(row):
