@@ -78,6 +78,8 @@ def phoenix(dataset):
     response = httpx.get(
         PHOENIX_API, params={"resource_id": PHOENIX_RESOURCES[dataset], "limit": 5000}, timeout=30)
     response.raise_for_status()
-    result = response.json()["result"]
+    records = response.json()["result"]["records"]
+    if not records:
+        raise ValueError("Phoenix sent no rows")
     return [withhold_small_counts({k: v for k, v in row.items() if k != "_id"})
-            for row in result["records"]]
+            for row in records]

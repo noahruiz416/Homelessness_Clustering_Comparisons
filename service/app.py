@@ -1,4 +1,5 @@
 """Service usage cluster API: uvicorn service.app:app"""
+import asyncio
 import json
 import time
 from contextlib import asynccontextmanager
@@ -7,13 +8,14 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Security
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .auth import require_api_key, warn_if_open
-from .data import phoenix
+from .data import PHOENIX_RESOURCES, phoenix
 from .train import ARTIFACT, LABELS, assign
 
 MODEL = json.loads(ARTIFACT.read_text())
@@ -44,6 +46,7 @@ app = FastAPI(
 app.middleware("http")(require_api_key)
 _cache = {}
 _retry_at = {}
+_asking = {dataset: asyncio.Lock() for dataset in PHOENIX_RESOURCES}
 
 
 @app.exception_handler(RequestValidationError)
@@ -115,25 +118,33 @@ def predict(usage: Usage) -> Prediction:
 
 
 @app.get("/live/phoenix/{dataset}")
-def live_phoenix(dataset: Literal["outcomes", "demographics", "exits"]):
+async def live_phoenix(dataset: Literal["outcomes", "demographics", "exits"]):
     """Current City of Phoenix program totals. Context only; the model does not use them.
 
     Counts from 1 to 10 are null. When Phoenix is down, `stale` is true and `rows` holds the
     copy from `fetched_at`.
     """
-    now = time.monotonic()
-    expires, copy = _cache.get(dataset, (now, None))
-    if now >= max(expires, _retry_at.get(dataset, now)):
-        try:
-            rows = phoenix(dataset)
-        except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError):
-            _retry_at[dataset] = now + RETRY_SECONDS
-        else:
-            expires = now + CACHE_SECONDS
-            copy = {"fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                    "rows": rows}
-            _cache[dataset] = (expires, copy)
-    if copy is None:
+    # One request at a time asks Phoenix. The others use the last copy, or wait for the first one
+    # without holding a worker thread, so a slow Phoenix does not block the other routes.
+    if dataset not in _cache or not _asking[dataset].locked():
+        async with _asking[dataset]:
+            await refresh(dataset)
+    if dataset not in _cache:
         raise HTTPException(502, "Phoenix Open Data is unavailable")
+    expires, copy = _cache[dataset]
     return {"source": "City of Phoenix Open Data", "dataset": dataset,
-            "stale": now >= expires, **copy}
+            "stale": time.monotonic() >= expires, **copy}
+
+
+async def refresh(dataset):
+    now = time.monotonic()
+    expires, _ = _cache.get(dataset, (now, None))
+    if now < max(expires, _retry_at.get(dataset, now)):
+        return
+    try:
+        rows = await run_in_threadpool(phoenix, dataset)
+    except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError):
+        _retry_at[dataset] = now + RETRY_SECONDS
+    else:
+        _cache[dataset] = (now + CACHE_SECONDS, {
+            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "rows": rows})

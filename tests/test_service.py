@@ -1,3 +1,5 @@
+import asyncio
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -167,10 +169,38 @@ def test_live_data_falls_back_to_the_last_copy(phoenix_feed):
     assert client.get("/live/phoenix/exits").json()["stale"] is False
 
 
+def test_one_request_at_a_time_asks_a_slow_phoenix(phoenix_feed, monkeypatch):
+    def slow(_):
+        phoenix_feed.calls += 1
+        time.sleep(0.3)
+        raise httpx.ReadTimeout("slow")
+
+    async def ask_together():
+        # Locks belong to the event loop that first waits for them.
+        monkeypatch.setattr(app_module, "_asking", {"exits": asyncio.Lock()})
+        transport = httpx.ASGITransport(app=app_module.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as api:
+            return await asyncio.gather(*(api.get("/live/phoenix/exits") for _ in range(5)))
+
+    fetch = app_module.phoenix
+    monkeypatch.setattr(app_module, "phoenix", slow)
+    assert [r.status_code for r in asyncio.run(ask_together())] == [502] * 5
+    assert phoenix_feed.calls == 1
+
+    phoenix_feed.now += app_module.RETRY_SECONDS + 1
+    monkeypatch.setattr(app_module, "phoenix", fetch)
+    client.get("/live/phoenix/exits")
+    phoenix_feed.now += app_module.CACHE_SECONDS + 1
+    monkeypatch.setattr(app_module, "phoenix", slow)
+    assert [r.json()["stale"] for r in asyncio.run(ask_together())] == [True] * 5
+    assert phoenix_feed.calls == 3
+
+
 @pytest.mark.parametrize("reply", [
     httpx.Response(200, json={"success": False, "result": None}),
     httpx.Response(200, json=[]),
     httpx.Response(200, json={"result": {"records": None}}),
+    httpx.Response(200, json={"result": {"records": []}}),
     httpx.Response(200, json={"result": {"records": ["row"]}}),
     httpx.Response(200, text="<html>Maintenance</html>"),
     httpx.Response(503),
